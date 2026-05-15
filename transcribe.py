@@ -1,4 +1,3 @@
-"""Audio transcription CLI using faster-whisper with optional CUDA support."""
 
 import argparse
 import logging
