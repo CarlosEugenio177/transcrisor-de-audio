@@ -1,3 +1,45 @@
+# Try to pre-load CUDA 12 libraries from nvidia-* pip packages (often needed by faster-whisper/ctranslate2)
+try:
+    import os
+    import ctypes
+    # Load nvidia-cublas-cu12
+    try:
+        import nvidia.cublas.lib
+        cublas_path = nvidia.cublas.lib.__file__
+        if cublas_path:
+            cublas_dir = os.path.dirname(cublas_path)
+            # Add to LD_LIBRARY_PATH just in case
+            if "LD_LIBRARY_PATH" in os.environ:
+                os.environ["LD_LIBRARY_PATH"] = f"{cublas_dir}:{os.environ['LD_LIBRARY_PATH']}"
+            else:
+                os.environ["LD_LIBRARY_PATH"] = cublas_dir
+            # Preload the shared library globally
+            ctypes.CDLL(os.path.join(cublas_dir, "libcublas.so.12"), mode=ctypes.RTLD_GLOBAL)
+            ctypes.CDLL(os.path.join(cublas_dir, "libcublasLt.so.12"), mode=ctypes.RTLD_GLOBAL)
+    except ImportError:
+        pass
+
+    # Load nvidia-cudnn-cu12
+    try:
+        import nvidia.cudnn.lib
+        cudnn_path = nvidia.cudnn.lib.__file__
+        if cudnn_path:
+            cudnn_dir = os.path.dirname(cudnn_path)
+            if "LD_LIBRARY_PATH" in os.environ:
+                os.environ["LD_LIBRARY_PATH"] = f"{cudnn_dir}:{os.environ['LD_LIBRARY_PATH']}"
+            else:
+                os.environ["LD_LIBRARY_PATH"] = cudnn_dir
+            # Preload the shared library globally
+            for libname in ["libcudnn.so.9", "libcudnn.so.8"]:
+                try:
+                    ctypes.CDLL(os.path.join(cudnn_dir, libname), mode=ctypes.RTLD_GLOBAL)
+                    break
+                except OSError:
+                    pass
+    except ImportError:
+        pass
+except Exception:
+    pass
 
 import argparse
 import logging
@@ -200,10 +242,10 @@ def detect_device(forced_device: str | None) -> str:
     return device
 
 
-def convert_to_wav(input_path: Path) -> Path:
+def convert_to_wav(input_path: Path, output_dir: Path) -> Path:
     logger.info(f"Convertendo [bold]{input_path.name}[/] para WAV mono 16kHz...")
 
-    output_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+    output_file = tempfile.NamedTemporaryFile(dir=str(output_dir), delete=False, suffix=".wav")
     output_path = Path(output_file.name)
     output_file.close()
 
@@ -385,7 +427,7 @@ def run_transcription(config: TranscriptionConfig) -> TranscriptionResult:
     try:
         device = detect_device(config.device)
         output_paths = build_output_paths(config.audio_path, config.output_dir)
-        wav_path = convert_to_wav(config.audio_path)
+        wav_path = convert_to_wav(config.audio_path, config.output_dir)
         model = load_model(config.model, device)
         segments_generator, info = transcribe_wav(model, wav_path, config)
 
